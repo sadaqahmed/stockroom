@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Stockroom — inventory, sales &amp; reports</title>
+<meta name="description" content="A browser-only inventory, sales and reporting dashboard. Track stock, record sales, analyse ABC revenue concentration, stock cover and margins. No sign-up, no server." />
+<meta name="theme-color" content="#070b12" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23070b12'/%3E%3Crect x='7' y='7' width='7' height='7' rx='2' fill='%232ce8c0'/%3E%3Crect x='18' y='7' width='7' height='7' rx='2' fill='%237aa2ff'/%3E%3Crect x='7' y='18' width='7' height='7' rx='2' fill='%23ffb84d'/%3E%3Crect x='18' y='18' width='7' height='7' rx='2' fill='%23ff5c7a'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="#/dashboard">
+    <svg viewBox="0 0 32 32" aria-hidden="true" class="brand-mark">
+      <rect x="4" y="4" width="9" height="9" rx="2.5" fill="#2ce8c0"/>
+      <rect x="19" y="4" width="9" height="9" rx="2.5" fill="#7aa2ff"/>
+      <rect x="4" y="19" width="9" height="9" rx="2.5" fill="#ffb84d"/>
+      <rect x="19" y="19" width="9" height="9" rx="2.5" fill="#ff5c7a"/>
+    </svg>
+    <span class="brand-text">
+      <strong>Stockroom</strong>
+      <em>Inventory · Sales · Reports</em>
+    </span>
+  </a>
+
+  <div class="topbar-actions">
+    <label class="select-inline">
+      <span>Currency</span>
+      <select id="currency" aria-label="Currency"></select>
+    </label>
+    <button class="btn ghost" id="reset-demo" type="button">Reset demo data</button>
+  </div>
+</header>
+
+<nav class="tabs" aria-label="Sections">
+  <a href="#/dashboard" data-tab="dashboard">Dashboard</a>
+  <a href="#/inventory" data-tab="inventory">Inventory</a>
+  <a href="#/sales" data-tab="sales">Sales</a>
+  <a href="#/reports" data-tab="reports">Reports</a>
+</nav>
+
+<main class="page">
+
+  <!-- ============================ DASHBOARD ============================ -->
+  <section class="view" id="view-dashboard" hidden>
+    <div class="kpis" id="kpi-grid"></div>
+
+    <div class="split">
+      <article class="card span-2">
+        <div class="card-head">
+          <h2>Revenue trend</h2>
+          <div class="segmented" id="trend-toggle" role="group" aria-label="Trend range">
+            <button type="button" data-days="7">7d</button>
+            <button type="button" data-days="30" class="on">30d</button>
+            <button type="button" data-days="90">90d</button>
+          </div>
+        </div>
+        <div class="chart" id="trend-chart"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h2>Category mix</h2>
+          <span class="hint">by revenue</span>
+        </div>
+        <div class="donut-wrap" id="category-chart"></div>
+        <ul class="legend" id="category-legend"></ul>
+      </article>
+    </div>
+
+    <div class="split">
+      <article class="card span-2">
+        <div class="card-head">
+          <h2>Top products</h2>
+          <span class="hint" id="top-hint"></span>
+        </div>
+        <div class="barlist" id="top-products"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h2>Needs attention</h2>
+          <span class="hint">low or out of stock</span>
+        </div>
+        <div id="low-stock"></div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============================ INVENTORY ============================ -->
+  <section class="view" id="view-inventory" hidden>
+    <div class="toolbar">
+      <input type="search" id="inv-search" class="input" placeholder="Search name or SKU…" aria-label="Search products" />
+      <select id="inv-category" class="input" aria-label="Filter by category"></select>
+      <select id="inv-status" class="input" aria-label="Filter by stock status">
+        <option value="">All stock</option>
+        <option value="low">Low stock</option>
+        <option value="out">Out of stock</option>
+        <option value="ok">Healthy</option>
+      </select>
+      <select id="inv-sort" class="input" aria-label="Sort products">
+        <option value="name">Name A–Z</option>
+        <option value="stock-asc">Stock low → high</option>
+        <option value="stock-desc">Stock high → low</option>
+        <option value="value-desc">Stock value</option>
+        <option value="margin-desc">Margin</option>
+      </select>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="inv-export" type="button">Export CSV</button>
+      <button class="btn" id="inv-add" type="button">+ New product</button>
+    </div>
+
+    <article class="card table-card">
+      <div class="table-scroll">
+        <table class="data" id="inv-table">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Category</th>
+              <th class="num">Cost</th>
+              <th class="num">Price</th>
+              <th class="num">Margin</th>
+              <th class="num">Stock</th>
+              <th>Status</th>
+              <th class="num">Value</th>
+              <th class="actions-col">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="inv-body"></tbody>
+        </table>
+      </div>
+      <div class="empty" id="inv-empty" hidden>
+        <p>No products match those filters.</p>
+        <button class="btn ghost" type="button" id="inv-clear">Clear filters</button>
+      </div>
+    </article>
+  </section>
+
+  <!-- ============================== SALES ============================== -->
+  <section class="view" id="view-sales" hidden>
+    <div class="split sales-split">
+      <article class="card">
+        <div class="card-head"><h2>New sale</h2></div>
+        <form class="form" id="sale-form">
+          <label class="field">
+            <span>Product</span>
+            <select id="sale-product" class="input"></select>
+          </label>
+          <label class="field narrow">
+            <span>Quantity</span>
+            <input id="sale-qty" class="input" type="number" min="1" value="1" />
+          </label>
+          <button class="btn" type="submit">Add to cart</button>
+        </form>
+        <div class="cart" id="cart"></div>
+        <div class="cart-total">
+          <span>Sale total</span>
+          <strong id="cart-total">—</strong>
+        </div>
+        <button class="btn primary block" id="sale-record" type="button" disabled>Record sale</button>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h2>Recent sales</h2>
+          <button class="btn ghost" id="sales-export" type="button">Export CSV</button>
+        </div>
+        <div class="table-scroll">
+          <table class="data" id="sales-table">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Items</th>
+                <th class="num">Units</th>
+                <th class="num">Total</th>
+                <th class="num">Profit</th>
+                <th class="actions-col"></th>
+              </tr>
+            </thead>
+            <tbody id="sales-body"></tbody>
+          </table>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============================= REPORTS ============================= -->
+  <section class="view" id="view-reports" hidden>
+    <div class="toolbar">
+      <div class="segmented" id="report-presets" role="group" aria-label="Report range">
+        <button type="button" data-days="7">7d</button>
+        <button type="button" data-days="30">30d</button>
+        <button type="button" data-days="90" class="on">90d</button>
+        <button type="button" data-days="0">All</button>
+      </div>
+      <label class="field inline">
+        <span>From</span>
+        <input type="date" id="report-from" class="input" />
+      </label>
+      <label class="field inline">
+        <span>To</span>
+        <input type="date" id="report-to" class="input" />
+      </label>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="print" type="button">Print / PDF</button>
+      <button class="btn ghost" id="report-export" type="button">Export CSV</button>
+    </div>
+
+    <div class="kpis" id="report-kpis"></div>
+
+    <article class="card">
+      <div class="card-head">
+        <h2>Revenue concentration</h2>
+        <span class="hint">Pareto / ABC — bars are revenue, the line is cumulative share</span>
+      </div>
+      <div class="chart" id="pareto-chart"></div>
+    </article>
+
+    <div class="split equal">
+      <article class="card">
+        <div class="card-head"><h2>Best sellers</h2></div>
+        <div class="table-scroll">
+          <table class="data" id="best-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th class="num">Units</th>
+                <th class="num">Revenue</th>
+                <th class="num">Profit</th>
+                <th class="num">Share</th>
+                <th>Grade</th>
+              </tr>
+            </thead>
+            <tbody id="best-body"></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h2>Stock cover</h2>
+          <span class="hint">days left at the last 30 days' run-rate</span>
+        </div>
+        <div class="table-scroll">
+          <table class="data" id="cover-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th class="num">Stock</th>
+                <th class="num">Sold / day</th>
+                <th class="num">Days left</th>
+              </tr>
+            </thead>
+            <tbody id="cover-body"></tbody>
+          </table>
+        </div>
+      </article>
+    </div>
+  </section>
+
+</main>
+
+<div id="modal-root"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>
