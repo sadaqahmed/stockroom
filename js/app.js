@@ -26,6 +26,8 @@ import {
 } from './core.js';
 
 import { lineChart, donut, pareto, PALETTE } from './charts.js';
+import { getLlmConfig, setLlmConfig, clearLlmConfig, hasLlmKey, maskKey } from './llm.js';
+import { askAnalyst, generateInsight } from './ai.js';
 
 /* ------------------------------------------------------------------ *
  * formatting
@@ -107,6 +109,8 @@ function currentRoute() {
 
 function renderRoute() {
   const route = currentRoute();
+  abortAllAi();
+  renderAiLabels();
   $$('.view').forEach((view) => {
     view.hidden = view.id !== 'view-' + route;
   });
@@ -537,6 +541,230 @@ function renderReports() {
 }
 
 /* ------------------------------------------------------------------ *
+ * ai analyst
+ * ------------------------------------------------------------------ */
+
+const AI_EMPTY = {
+  answer:
+    '<p class="ai-empty">Ask about reorder priorities, which SKUs carry the revenue, where margin is leaking, ' +
+    'or which products are dead stock. Answers use the last 30 days of sales plus the current stock snapshot.</p>',
+  insight:
+    '<p class="ai-empty">Generate three quantified actions for the selected range: what to reorder, what to clear, ' +
+    'and where margin is leaking.</p>'
+};
+
+const aiUi = {
+  answer: { text: '', status: 'empty', error: '' },
+  insight: { text: '', status: 'empty', error: '' }
+};
+
+const aiAbort = { answer: null, insight: null };
+
+function aiParts(which) {
+  return which === 'insight'
+    ? { body: $('#ai-insight-body'), stop: $('#ai-insight-stop'), trigger: $('#ai-generate') }
+    : { body: $('#ai-answer'), stop: $('#ai-stop'), trigger: $('#ai-ask') };
+}
+
+function paintAi(which) {
+  const { body, stop, trigger } = aiParts(which);
+  if (!body) return;
+  const item = aiUi[which];
+
+  body.textContent = '';
+
+  if (item.status === 'empty') {
+    body.innerHTML = AI_EMPTY[which];
+  } else if (item.status === 'error') {
+    const line = document.createElement('p');
+    line.className = 'ai-error';
+    line.textContent = item.error;
+    body.appendChild(line);
+  } else {
+    const text = document.createElement('span');
+    text.className = 'ai-text';
+    text.textContent = item.text;
+    body.appendChild(text);
+
+    if (item.status === 'streaming') {
+      const cursor = document.createElement('span');
+      cursor.className = 'ai-cursor';
+      cursor.setAttribute('aria-hidden', 'true');
+      body.appendChild(cursor);
+    }
+  }
+
+  if (stop) stop.hidden = item.status !== 'streaming';
+  if (trigger) trigger.disabled = item.status === 'streaming';
+}
+
+function renderAiLabels() {
+  const config = getLlmConfig();
+  const label = 'Powered by ' + config.model;
+  const answerLabel = $('#ai-model');
+  if (answerLabel) answerLabel.textContent = label;
+  const insightLabel = $('#ai-insight-model');
+  if (insightLabel) insightLabel.textContent = label;
+
+  const dot = $('#ai-dot');
+  if (dot) dot.classList.toggle('on', hasLlmKey());
+  const open = $('#ai-open');
+  if (open) open.title = hasLlmKey() ? 'AI settings — key saved' : 'AI settings — no key yet';
+}
+
+function abortAi(which) {
+  const controller = aiAbort[which];
+  aiAbort[which] = null;
+  if (controller) controller.abort();
+
+  if (aiUi[which].status !== 'streaming') return;
+  aiUi[which].status = aiUi[which].text.trim() ? 'done' : 'empty';
+  paintAi(which);
+}
+
+function abortAllAi() {
+  abortAi('answer');
+  abortAi('insight');
+}
+
+async function runAi(which, run) {
+  abortAi(which);
+
+  const controller = new AbortController();
+  aiAbort[which] = controller;
+  aiUi[which] = { text: '', status: 'streaming', error: '' };
+  paintAi(which);
+
+  try {
+    const result = await run({
+      signal: controller.signal,
+      onToken: (chunk) => {
+        if (aiAbort[which] !== controller) return;
+        aiUi[which].text += chunk;
+        paintAi(which);
+      }
+    });
+
+    if (aiAbort[which] !== controller) return;
+
+    if (typeof result === 'string' && result.trim()) aiUi[which].text = result.trim();
+
+    if (!aiUi[which].text.trim()) {
+      aiUi[which].status = 'error';
+      aiUi[which].error = 'The model returned an empty answer. Try rephrasing the question.';
+      paintAi(which);
+      toast(aiUi[which].error);
+      return;
+    }
+
+    aiUi[which].status = 'done';
+    paintAi(which);
+    toast(which === 'insight' ? 'AI insight ready.' : 'AI answer ready.');
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    if (aiAbort[which] !== controller) return;
+
+    const message = err && err.message ? err.message : 'Something went wrong talking to the AI provider.';
+    aiUi[which].status = 'error';
+    aiUi[which].error = message;
+    paintAi(which);
+    toast(message);
+  } finally {
+    if (aiAbort[which] === controller) {
+      aiAbort[which] = null;
+      paintAi(which);
+    }
+  }
+}
+
+function requireLlmKey() {
+  if (hasLlmKey()) return true;
+  toast('Add your API key in AI settings first.');
+  openAiModal();
+  return false;
+}
+
+function askAi(question) {
+  const asked = String(question || '').trim();
+  if (!asked) {
+    toast('Type a question for the analyst first.');
+    $('#ai-question').focus();
+    return;
+  }
+  if (!requireLlmKey()) return;
+
+  $('#ai-question').value = asked;
+  const to = todayISO();
+  const from = shiftDays(to, -29);
+
+  runAi('answer', ({ signal, onToken }) => askAnalyst({ question: asked, fromISO: from, toISO: to, onToken, signal }));
+}
+
+function requestInsight() {
+  if (!requireLlmKey()) return;
+  runAi('insight', ({ signal }) => generateInsight({ fromISO: ui.reportFrom, toISO: ui.reportTo, signal }));
+}
+
+function openAiModal() {
+  const config = getLlmConfig();
+  const masked = maskKey(config.apiKey);
+  const keyHint = masked ? masked + ' — leave blank to keep it' : 'sk-…';
+
+  $('#modal-root').innerHTML =
+    '<div class="modal-backdrop" data-close="1">' +
+    '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="ai-modal-title">' +
+    '<h3 id="ai-modal-title">AI settings</h3>' +
+    '<p class="modal-sub">Bring your own OpenAI-compatible key. Nothing is proxied through a server.</p>' +
+    '<form id="ai-form">' +
+    '<div class="modal-grid">' +
+    '<label class="field full"><span>Endpoint</span>' +
+    '<input class="input" name="baseUrl" spellcheck="false" placeholder="https://api.openai.com/v1" value="' + esc(config.baseUrl) + '" /></label>' +
+    '<label class="field full"><span>Model</span>' +
+    '<input class="input" name="model" spellcheck="false" placeholder="gpt-4o-mini" value="' + esc(config.model) + '" /></label>' +
+    '<label class="field full"><span>API key</span>' +
+    '<input class="input" name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="' + esc(keyHint) + '" /></label>' +
+    '</div>' +
+    '<p class="ai-note">The key is kept in this browser only (localStorage) and is sent straight to the endpoint above. ' +
+    'When you ask a question, only the data snapshot and that question go to the provider.</p>' +
+    '<div class="modal-actions">' +
+    '<button class="btn ghost" type="button" data-close="1">Cancel</button>' +
+    '<button class="btn danger-ghost" id="ai-clear" type="button">Clear</button>' +
+    '<button class="btn primary" type="submit">Save</button>' +
+    '</div>' +
+    '</form>' +
+    '</div>' +
+    '</div>';
+
+  const form = $('#ai-form');
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(form).entries());
+    const entered = String(data.apiKey || '').trim();
+
+    const saved = setLlmConfig({
+      baseUrl: data.baseUrl,
+      model: data.model,
+      apiKey: entered || getLlmConfig().apiKey
+    });
+
+    closeModal();
+    renderAiLabels();
+    toast(saved.apiKey ? 'AI settings saved — ' + saved.model + '.' : 'Settings saved. Add a key to ask the analyst.');
+  });
+
+  $('#ai-clear').addEventListener('click', () => {
+    clearLlmConfig();
+    abortAllAi();
+    closeModal();
+    renderAiLabels();
+    toast('AI settings cleared. The key is gone from this browser.');
+  });
+
+  if (!hasLlmKey()) form.querySelector('input[name="apiKey"]').focus();
+}
+
+/* ------------------------------------------------------------------ *
  * exports
  * ------------------------------------------------------------------ */
 
@@ -704,6 +932,22 @@ function bindShell() {
   $('#report-export').addEventListener('click', exportReport);
   $('#print').addEventListener('click', () => window.print());
 
+  /* ai */
+  $('#ai-open').addEventListener('click', openAiModal);
+  $('#ai-ask').addEventListener('click', () => askAi($('#ai-question').value));
+  $('#ai-question').addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    askAi($('#ai-question').value);
+  });
+  $('#ai-chips').addEventListener('click', (event) => {
+    const chip = event.target.closest('.chip');
+    if (chip) askAi(chip.dataset.q);
+  });
+  $('#ai-stop').addEventListener('click', () => abortAi('answer'));
+  $('#ai-generate').addEventListener('click', requestInsight);
+  $('#ai-insight-stop').addEventListener('click', () => abortAi('insight'));
+
   /* sale form */
   $('#sale-form').addEventListener('submit', (event) => {
     event.preventDefault();
@@ -723,6 +967,7 @@ function bindShell() {
     const button = event.target.closest('button[data-days]');
     if (!button) return;
     const days = Number(button.dataset.days);
+    abortAi('insight');
     ui.reportTo = todayISO();
     ui.reportFrom = days === 0 ? (state.sales.length ? state.sales[state.sales.length - 1].date : shiftDays(ui.reportTo, -89)) : shiftDays(ui.reportTo, -(days - 1));
     $$('#report-presets button').forEach((b) => b.classList.toggle('on', b === button));
@@ -731,6 +976,7 @@ function bindShell() {
 
   $('#report-from').addEventListener('change', (event) => {
     if (!event.target.value) return;
+    abortAi('insight');
     ui.reportFrom = event.target.value;
     if (ui.reportFrom > ui.reportTo) ui.reportTo = ui.reportFrom;
     renderReports();
@@ -738,6 +984,7 @@ function bindShell() {
 
   $('#report-to').addEventListener('change', (event) => {
     if (!event.target.value) return;
+    abortAi('insight');
     ui.reportTo = event.target.value;
     if (ui.reportTo < ui.reportFrom) ui.reportFrom = ui.reportTo;
     renderReports();
@@ -794,4 +1041,6 @@ function bindShell() {
 
 load();
 bindShell();
+paintAi('answer');
+paintAi('insight');
 renderRoute();

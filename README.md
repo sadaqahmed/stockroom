@@ -36,6 +36,20 @@ It is a **small retail back office**: products, stock movements, sales, and the 
 
 Every table exports to CSV, and the whole report page is print-ready for a PDF.
 
+## AI analyst (bring your own key)
+
+The app is static and has no server to hide an API key in, so the AI is **bring-your-own-key** by design: you paste an OpenAI-compatible key, it is stored in `localStorage` on your device, and the browser calls the provider directly.
+
+- **Ask anything about your numbers** — "What should I reorder first?", "Where am I losing margin?", "Which products should I stop stocking?"
+- **Generate insight** — three prioritised, quantified actions for the selected date range.
+- The model only sees a compact JSON snapshot of your data (summary, ABC ranking, category mix, inventory stats, lowest stock cover), not the whole store.
+- No key saved? The buttons explain what to do and open the settings dialog — there is no silent failure and no fake answer.
+- Streaming responses, a Stop button, and requests aborted on route or date changes.
+
+Works with any OpenAI-compatible endpoint (OpenAI, Groq, Together, OpenRouter, a local llama.cpp server). The provider must allow browser CORS requests.
+
+
+
 ## The analysis, and why each metric is there
 
 - **Gross margin per product** — `(price − cost) / price`. The inventory table shows it per SKU, so a fast-moving, thin-margin product is visible next to a slow mover with fat margin.

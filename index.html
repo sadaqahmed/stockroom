@@ -26,6 +26,10 @@
   </a>
 
   <div class="topbar-actions">
+    <button class="btn ghost ai-open" id="ai-open" type="button" title="AI settings">
+      <span class="ai-dot" id="ai-dot" aria-hidden="true"></span>
+      AI
+    </button>
     <label class="select-inline">
       <span>Currency</span>
       <select id="currency" aria-label="Currency"></select>
@@ -46,6 +50,33 @@
   <!-- ============================ DASHBOARD ============================ -->
   <section class="view" id="view-dashboard" hidden>
     <div class="kpis" id="kpi-grid"></div>
+
+    <article class="card ai-card" id="ai-card">
+      <div class="card-head">
+        <h2>AI analyst</h2>
+        <span class="hint">asks your own model about this data</span>
+      </div>
+      <div class="ai-ask">
+        <input
+          type="text"
+          id="ai-question"
+          class="input"
+          placeholder="Ask about reorder priorities, margin, dead stock…"
+          aria-label="Question for the AI analyst"
+        />
+        <button class="btn" id="ai-ask" type="button">Ask</button>
+      </div>
+      <div class="chips" id="ai-chips">
+        <button class="chip" type="button" data-q="What should I reorder first?">What should I reorder first?</button>
+        <button class="chip" type="button" data-q="Where am I losing margin?">Where am I losing margin?</button>
+        <button class="chip" type="button" data-q="Which products should I stop stocking?">Which products should I stop stocking?</button>
+      </div>
+      <div class="ai-answer" id="ai-answer" aria-live="polite"></div>
+      <div class="ai-foot">
+        <span class="hint" id="ai-model">Powered by —</span>
+        <button class="btn ghost tiny" id="ai-stop" type="button" hidden>Stop</button>
+      </div>
+    </article>
 
     <div class="split">
       <article class="card span-2">
@@ -258,6 +289,22 @@
         </div>
       </article>
     </div>
+
+    <article class="card ai-card" id="ai-insight">
+      <div class="card-head">
+        <h2>AI insight</h2>
+        <span class="hint">three prioritised actions for this range</span>
+      </div>
+      <div class="ai-ask">
+        <button class="btn" id="ai-generate" type="button">Generate insight</button>
+        <span class="hint">A JSON snapshot of this range is the only thing sent</span>
+      </div>
+      <div class="ai-answer" id="ai-insight-body" aria-live="polite"></div>
+      <div class="ai-foot">
+        <span class="hint" id="ai-insight-model">Powered by —</span>
+        <button class="btn ghost tiny" id="ai-insight-stop" type="button" hidden>Stop</button>
+      </div>
+    </article>
   </section>
 
 </main>
